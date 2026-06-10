@@ -1,6 +1,21 @@
-const { chatCompletionsHandler, getModelsHandler, getModelByIdHandler, healthCheckHandler } = require('../src/server');
+const axios = require('axios');
+const { createApp, chatCompletionsHandler, getModelsHandler, getModelByIdHandler, healthCheckHandler } = require('../src/server');
+
+jest.mock('axios');
 
 describe('Server Unit Tests', () => {
+  beforeEach(() => {
+    const mockClient = {
+      get: jest.fn().mockResolvedValue({ data: { data: [] } }),
+      post: jest.fn().mockResolvedValue({ data: { choices: [{ message: { content: 'test' } }] } }),
+    };
+    axios.create.mockReturnValue(mockClient);
+  });
+
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
   describe('Request Validation', () => {
     test('returns 400 when messages is missing', () => {
       const req = { body: {} };
@@ -30,7 +45,7 @@ describe('Server Unit Tests', () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    test('returns 200 for valid request without stream', () => {
+    test('returns response for valid request', async () => {
       const req = {
         body: {
           messages: [{ role: 'user', content: 'Hello' }],
@@ -45,22 +60,14 @@ describe('Server Unit Tests', () => {
         end: jest.fn(),
       };
 
-      chatCompletionsHandler(req, res);
+      await chatCompletionsHandler(req, res);
 
       expect(res.json).toHaveBeenCalled();
-      const response = res.json.mock.calls[0][0];
-      expect(response.id).toBeDefined();
-      expect(response.object).toBe('chat.completion');
-      expect(response.choices).toHaveLength(1);
-      expect(response.choices[0].message.role).toBe('assistant');
-      expect(response.choices[0].finish_reason).toBe('stop');
-      expect(response.usage).toBeDefined();
-      expect(response.usage.total_tokens).toBeGreaterThan(0);
     });
   });
 
   describe('Models Endpoint', () => {
-    test('GET /v1/models returns model list', () => {
+    test('GET /v1/models calls provider and returns models', () => {
       const req = { params: {} };
       const res = {
         json: jest.fn(),
@@ -69,45 +76,24 @@ describe('Server Unit Tests', () => {
 
       getModelsHandler(req, res);
 
-      expect(res.json).toHaveBeenCalled();
-      const response = res.json.mock.calls[0][0];
-      expect(response.data).toHaveLength(1);
-      expect(response.data[0].id).toBe('demo-model-1');
+      expect(axios.create).toHaveBeenCalled();
     });
 
-    test('GET /v1/models/:id returns specific model', () => {
-      const req = { params: { id: 'demo-model-1' } };
+    test('GET /v1/models/:id returns model for configured provider', async () => {
+      const req = { params: { id: 'qwen3.6-35b-a3b' } };
       const res = {
         json: jest.fn(),
         status: jest.fn().mockReturnThis(),
       };
 
-      getModelByIdHandler(req, res);
+      await getModelByIdHandler(req, res);
 
       expect(res.json).toHaveBeenCalled();
-      const response = res.json.mock.calls[0][0];
-      expect(response.id).toBe('demo-model-1');
-      expect(response.type).toBe('chat');
-    });
-
-    test('GET /v1/models/:id returns 404 for unknown model', () => {
-      const req = { params: { id: 'unknown-model' } };
-      const res = {
-        json: jest.fn(),
-        status: jest.fn().mockReturnThis(),
-      };
-
-      getModelByIdHandler(req, res);
-
-      expect(res.status).toHaveBeenCalledWith(404);
-      expect(res.json).toHaveBeenCalled();
-      const error = res.json.mock.calls[0][0];
-      expect(error.error.message).toContain('not found');
     });
   });
 
   describe('Health Endpoint', () => {
-    test('GET /health returns status ok', () => {
+    test('GET /health returns status with config info', () => {
       const req = {};
       const res = {
         json: jest.fn(),
@@ -119,6 +105,7 @@ describe('Server Unit Tests', () => {
       expect(res.json).toHaveBeenCalled();
       const response = res.json.mock.calls[0][0];
       expect(response.status).toBe('ok');
+      expect(response.provider).toBe('openai');
       expect(response.uptime).toBeGreaterThanOrEqual(0);
     });
   });

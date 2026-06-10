@@ -26,13 +26,42 @@
       border-bottom: 1px solid #0f3460;
       display: flex;
       align-items: center;
-      justify-content: center;
+      justify-content: space-between;
     }
 
     header h1 {
       font-size: 18px;
       font-weight: 600;
       color: #e0e0e0;
+    }
+
+    .config-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: 16px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .config-status.online {
+      background: #00b33322;
+      border: 1px solid #00b333;
+      color: #00b333;
+    }
+
+    .config-status.offline {
+      background: #ff444422;
+      border: 1px solid #ff4444;
+      color: #ff4444;
+    }
+
+    .config-status .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
     }
 
     .chat-container {
@@ -72,10 +101,62 @@
       letter-spacing: 0.5px;
     }
 
+    .message .content-wrapper {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
     .message .content {
       font-size: 14px;
       line-height: 1.6;
       white-space: pre-wrap;
+    }
+
+    .message .thinking-content.collapsed {
+      display: none;
+    }
+
+    .message .thinking {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #888;
+      margin-bottom: 8px;
+      padding: 8px 12px;
+      background: #1a1a2e;
+      border-radius: 6px;
+      border-left: 3px solid #0f3460;
+    }
+
+    .message .thinking .toggle {
+      cursor: pointer;
+      color: #e94560;
+      font-size: 11px;
+      display: inline-block;
+      margin-bottom: 4px;
+    }
+
+    .message .thinking .toggle::before {
+      content: '▶ ';
+    }
+
+    .message .thinking .toggle.collapsed::before {
+      content: '▼ ';
+    }
+
+    .message .thinking .thinking-content {
+      display: none;
+    }
+
+    .message .thinking .thinking-content.expanded {
+      display: block;
+    }
+
+    .message.error {
+      border: 1px solid #ff4444;
+      background: #ff444422;
+      border-radius: 12px;
+      padding: 12px 16px;
     }
 
     .input-area {
@@ -155,11 +236,46 @@
     .welcome p {
       font-size: 14px;
     }
+
+    .config-info {
+      text-align: center;
+      margin: auto;
+      padding: 20px;
+      color: #888;
+      font-size: 13px;
+    }
+
+    .config-info .config-details {
+      margin-top: 12px;
+      padding: 12px;
+      background: #16213e;
+      border-radius: 8px;
+      text-align: left;
+      border: 1px solid #0f3460;
+    }
+
+    .config-info .config-details p {
+      margin: 4px 0;
+      padding: 2px 0;
+    }
+
+    .config-info .config-details .label {
+      color: #888;
+    }
+
+    .config-info .config-details .value {
+      color: #e0e0e0;
+      font-family: monospace;
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>Chat Agent</h1>
+    <div class="config-status offline" id="configStatus">
+      <span class="dot"></span>
+      <span id="statusText">Configuring...</span>
+    </div>
   </header>
 
   <div class="chat-container" id="chatContainer">
@@ -183,31 +299,88 @@
     const chatContainer = document.getElementById('chatContainer');
     const messageInput = document.getElementById('messageInput');
     const sendBtn = document.getElementById('sendBtn');
+    const configStatus = document.getElementById('configStatus');
+    const statusText = document.getElementById('statusText');
 
     let isStreaming = false;
+    let config = {
+      provider: 'openai',
+      configured: false,
+      model: 'gpt-4',
+    };
 
-    function appendMessage(role, content) {
+    // Check configuration status
+    async function checkConfig() {
+      try {
+        const response = await fetch('/health');
+        const data = await response.json();
+        config = {
+          provider: data.provider || 'openai',
+          configured: data.configured,
+          model: data.model || 'gpt-4',
+        };
+
+        if (config.configured) {
+          configStatus.className = 'config-status online';
+          statusText.textContent = `${config.provider} (${config.model})`;
+        } else {
+          configStatus.className = 'config-status offline';
+          statusText.textContent = 'Not configured';
+        }
+      } catch (err) {
+        configStatus.className = 'config-status offline';
+        statusText.textContent = 'Error';
+      }
+    }
+
+    function appendMessage(role, content, isError = false, thinking = null) {
       // Remove welcome message if present
       const welcome = chatContainer.querySelector('.welcome');
       if (welcome) welcome.remove();
 
       const messageEl = document.createElement('div');
-      messageEl.className = `message ${role}`;
+      messageEl.className = `message ${role}${isError ? ' error' : ''}`;
 
       const roleEl = document.createElement('div');
       roleEl.className = 'role';
       roleEl.textContent = role;
 
+      const contentWrapper = document.createElement('div');
+      contentWrapper.className = 'content-wrapper';
+
+      let thinkingEl = null;
+
+      if (thinking) {
+        thinkingEl = document.createElement('div');
+        thinkingEl.className = 'thinking';
+        const toggle = document.createElement('div');
+        toggle.className = 'toggle collapsed';
+        toggle.textContent = 'Thinking';
+        const thinkingContent = document.createElement('div');
+        thinkingContent.className = 'thinking-content collapsed';
+        thinkingContent.textContent = thinking;
+        toggle.addEventListener('click', () => {
+          const isCollapsed = toggle.classList.contains('collapsed');
+          toggle.classList.toggle('collapsed');
+          thinkingContent.classList.toggle('collapsed');
+          thinkingContent.classList.toggle('expanded');
+        });
+        thinkingEl.appendChild(toggle);
+        thinkingEl.appendChild(thinkingContent);
+        contentWrapper.appendChild(thinkingEl);
+      }
+
       const contentEl = document.createElement('div');
       contentEl.className = 'content';
       contentEl.textContent = content;
 
+      contentWrapper.appendChild(contentEl);
       messageEl.appendChild(roleEl);
-      messageEl.appendChild(contentEl);
+      messageEl.appendChild(contentWrapper);
       chatContainer.appendChild(messageEl);
       chatContainer.scrollTop = chatContainer.scrollHeight;
 
-      return contentEl;
+      return { contentEl, contentWrapper, thinkingEl };
     }
 
     async function sendMessage(text) {
@@ -219,73 +392,144 @@
       const assistantEl = appendMessage('assistant', '');
       const typingSpan = document.createElement('span');
       typingSpan.className = 'typing';
-      assistantEl.appendChild(typingSpan);
+      assistantEl.contentEl.appendChild(typingSpan);
 
-      try {
-        const response = await fetch('/v1/chat/completions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: [
-              { role: 'user', content: text },
-              { role: 'system', content: 'You are a helpful assistant.' },
-            ],
-            stream: true,
-            model: 'demo-model-1',
-          }),
-        });
+     try {
+          const response = await fetch('/v1/chat/completions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              messages: [
+                { role: 'user', content: text },
+              ],
+              stream: true,
+              model: config.model || 'gpt-4',
+            }),
+          });
 
-        if (!response.ok) {
-          throw new Error(`HTTP error! status: ${response.status}`);
-        }
+          if (!response.ok) {
+            const errorData = await response.json().catch(() => null);
+            const errorMessage = errorData?.error?.message || `HTTP error! status: ${response.status}`;
+            typingSpan.remove();
+            throw new Error(errorMessage);
+          }
 
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let fullText = '';
-        let done = false;
+          const contentType = response.headers.get('content-type') || '';
+          let fullText = '';
+          let fullReasoning = '';
 
-        while (!done) {
-          const { value, done: readDone } = await reader.read();
-          done = readDone;
+          if (contentType.includes('text/event-stream')) {
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let done = false;
 
-          if (value) {
-            const chunk = decoder.decode(value);
-            const lines = chunk.split('\n');
+            while (!done) {
+              const { value, done: readDone } = await reader.read();
+              done = readDone;
 
-            for (const line of lines) {
-              if (line.startsWith('data: ')) {
-                const data = line.slice(6);
-                if (data === '[DONE]') {
-                  done = true;
-                  break;
-                }
+              if (value) {
+                const chunk = decoder.decode(value);
+                const lines = chunk.split('\n');
 
-                try {
-                  const parsed = JSON.parse(data);
-                  const content = parsed.choices?.[0]?.delta?.content;
-                  if (content) {
-                    fullText += content;
-                    typingSpan.remove();
-                    assistantEl.textContent = '';
-                    assistantEl.className = 'content';
-                    assistantEl.appendChild(typingSpan);
-                    typingSpan.remove();
-                    assistantEl.textContent = fullText;
-                    chatContainer.scrollTop = chatContainer.scrollHeight;
+                for (const line of lines) {
+                  if (line.startsWith('data: ')) {
+                    const data = line.slice(6);
+                    if (data === '[DONE]') {
+                      done = true;
+                      break;
+                    }
+
+                    try {
+                      const parsed = JSON.parse(data);
+                      const choice = parsed.choices?.[0];
+
+                      const content = choice?.delta?.content;
+                      const reasoningContent = choice?.delta?.reasoning_content;
+                      const reasoning = choice?.delta?.reasoning;
+                      const thinking = choice?.delta?.thinking;
+
+                     if (content) {
+                       fullText += content;
+                       typingSpan.remove();
+                       assistantEl.contentEl.textContent = fullText;
+                       chatContainer.scrollTop = chatContainer.scrollHeight;
+                     }
+
+                     if (reasoningContent || reasoning || thinking) {
+                       const chunk = reasoningContent || reasoning || thinking || '';
+                       fullReasoning += chunk;
+                       if (!assistantEl.thinkingEl) {
+                         const thinkingEl = document.createElement('div');
+                         thinkingEl.className = 'thinking';
+                         const toggle = document.createElement('div');
+                         toggle.className = 'toggle collapsed';
+                         toggle.textContent = 'Thinking';
+                         const thinkingContent = document.createElement('div');
+                         thinkingContent.className = 'thinking-content collapsed';
+                         thinkingContent.textContent = fullReasoning;
+                         toggle.addEventListener('click', () => {
+                           const isCollapsed = toggle.classList.contains('collapsed');
+                           toggle.classList.toggle('collapsed');
+                           thinkingContent.classList.toggle('collapsed');
+                           thinkingContent.classList.toggle('expanded');
+                         });
+                         thinkingEl.appendChild(toggle);
+                         thinkingEl.appendChild(thinkingContent);
+                         assistantEl.contentWrapper.insertBefore(thinkingEl, assistantEl.contentEl);
+                         assistantEl.thinkingEl = { thinkingEl, thinkingContent };
+                       } else {
+                         assistantEl.thinkingEl.thinkingContent.textContent = fullReasoning;
+                       }
+                       if (!content) {
+                         assistantEl.contentEl.textContent = 'Thinking...';
+                       }
+                     }
+                  } catch (e) {
+                      // Ignore parse errors for malformed chunks
+                    }
                   }
-                } catch (e) {
-                  // Ignore parse errors for malformed chunks
                 }
               }
             }
+          } else {
+          // Non-streaming response
+          const data = await response.json();
+          const content = data.choices?.[0]?.message?.content;
+          const reasoningContent = data.choices?.[0]?.message?.reasoning_content;
+          const reasoning = data.choices?.[0]?.message?.reasoning;
+          const thinking = data.choices?.[0]?.message?.thinking;
+
+          if (content) {
+            typingSpan.remove();
+            assistantEl.contentEl.textContent = content;
+            fullText = content;
+          }
+
+          fullReasoning = reasoningContent || reasoning || thinking;
+          if (fullReasoning) {
+            const thinkingEl = document.createElement('div');
+            thinkingEl.className = 'thinking';
+            const toggle = document.createElement('div');
+            toggle.className = 'toggle collapsed';
+            toggle.textContent = 'Thinking';
+            const thinkingContent = document.createElement('div');
+            thinkingContent.className = 'thinking-content collapsed';
+            thinkingContent.textContent = fullReasoning;
+            toggle.addEventListener('click', () => {
+              const isCollapsed = toggle.classList.contains('collapsed');
+              toggle.classList.toggle('collapsed');
+              thinkingContent.classList.toggle('collapsed');
+              thinkingContent.classList.toggle('expanded');
+            });
+            thinkingEl.appendChild(toggle);
+            thinkingEl.appendChild(thinkingContent);
+            assistantEl.contentWrapper.insertBefore(thinkingEl, assistantEl.contentEl);
+            assistantEl.thinkingEl = { thinkingEl, thinkingContent };
           }
         }
-
-        typingSpan.remove();
       } catch (err) {
         typingSpan.remove();
-        assistantEl.textContent = `Error: ${err.message}`;
-        assistantEl.style.color = '#e94560';
+        appendMessage('assistant', `Error: ${err.message}`, true);
       }
 
       isStreaming = false;
@@ -314,6 +558,7 @@
     });
 
     messageInput.focus();
+    checkConfig();
   </script>
 </body>
 </html>

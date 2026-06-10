@@ -1,0 +1,17 @@
+{
+  "server": {
+    "port": 3000
+  },
+  "provider": {
+    "type": "openai",
+    "apiKey": "",
+    "baseUrl": "",
+    "model": "gpt-4",
+    "temperature": 0.7,
+    "maxTokens": 1024
+  },
+  "logging": {
+    "enabled": false,
+    "level": "info"
+  }
+}
